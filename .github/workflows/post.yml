@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: write
+  issues: write   # 在庫切れアラートのIssueを立てるため
 
 # 投稿用と指標用ワークフローを直列化し、main への push 競合を防ぐ
 concurrency:
@@ -56,3 +57,47 @@ jobs:
           git commit -m "chore(x): record posted tweets"
           git pull --rebase origin main
           git push
+
+      # 在庫（承認済み・未投稿）が尽きると投稿が静かに止まる。
+      # 過去に2回、止まってから5日以上気づけなかったため、残量が減った時点でIssueを立てる。
+      - name: Check remaining inventory
+        id: stock
+        run: python -m xtools.check_stock --threshold 3 >> "$GITHUB_OUTPUT"
+
+      - name: Open an issue when stock runs low
+        if: steps.stock.outputs.low == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COUNT: ${{ steps.stock.outputs.count }}
+          LAST: ${{ steps.stock.outputs.last_scheduled }}
+        run: |
+          PREFIX="投稿の在庫が少なくなっています"
+          # post.yml は1日6回動くので、未クローズのアラートがあれば作らない
+          OPEN=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null) | select(.title | startswith(\"${PREFIX}\"))] | length")
+          if [ "$OPEN" != "0" ]; then
+            echo "既に未クローズの在庫アラートがあるため作成しない。"
+            exit 0
+          fi
+          cat > /tmp/stock_issue.md <<EOF
+          自動投稿の在庫（\`status: 承認済み\` かつ未投稿）が **残り ${COUNT}本** になりました。
+
+          - 最後の予約: ${LAST}
+          - 在庫が尽きると、エラーは出ないまま投稿が止まります
+
+          ## やること
+
+          1. 直近でやったこと・詰まったこと・気づいたことを書き出す
+          2. Claude Code で投稿を作る（\`/create-x-post\`）
+          3. レビューして \`status: 承認済み\` と \`scheduled_at\` を設定する
+          4. **main にマージする**（post.yml は main しか見ない）
+
+          目安は1回に14本（2週間分）。作成間隔の中央値が18日なので、
+          7本だと毎回およそ11日分足りません。
+
+          ---
+          _post.yml が自動作成。在庫を補充したらクローズしてください。_
+          EOF
+          gh issue create \
+            --title "${PREFIX}（残り ${COUNT}本）" \
+            --body-file /tmp/stock_issue.md
