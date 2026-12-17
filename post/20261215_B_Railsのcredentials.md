@@ -1,12 +1,13 @@
 ---
-status: 承認済み
-scheduled_at: "2026-12-17T18:00:00+09:00"
+status: 投稿済み
+scheduled_at: '2026-12-17T18:00:00+09:00'
 category: 技術ログ
 thread: true
-posted_at:
-tweet_ids: []
+posted_at: '2026-12-17T18:00:41.274258+09:00'
+tweet_ids:
+- '2133487535670120642'
+- '2133487536739651967'
 ---
-
 # 投稿文
 
 Railsのcredentialsは、暗号化したYAMLをgitに入れて、鍵だけ外に置く仕組み。
